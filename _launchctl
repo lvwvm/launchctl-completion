@@ -1,0 +1,489 @@
+#compdef launchctl
+
+_launchctl_list_pids() {
+  command ps axo pid= 2>/dev/null | awk '{print $1}' | sort -n
+}
+
+_launchctl_list_uids() {
+  command dscl . -list /Users UniqueID 2>/dev/null | awk '{print $2}' | sort -n
+}
+
+_launchctl_list_asids() {
+  return 1
+}
+
+_launchctl_list_labels() {
+  command launchctl list 2>/dev/null | awk 'NR > 1 && $3 !~ /^0x[0-9a-fA-F]+\.(anonymous|mach_init)/ {print $3}'
+}
+
+_launchctl_list_started() {
+  command launchctl list 2>/dev/null | awk 'NR > 1 && $1 != "-" && $3 !~ /^0x[0-9a-fA-F]+\.(anonymous|mach_init)/ {print $3}'
+}
+
+_launchctl_list_stopped() {
+  command launchctl list 2>/dev/null | awk 'NR > 1 && $1 == "-" && $3 !~ /^0x[0-9a-fA-F]+\.(anonymous|mach_init)/ {print $3}'
+}
+
+_launchctl_list_envvars() {
+  command printenv 2>/dev/null | cut -d= -f1 | sort -u
+}
+
+_launchctl_list_umasks() {
+  local a b c
+  for a in {0..7}; do
+    for b in {0..7}; do
+      for c in {0..7}; do
+        print -r -- "$a$b$c"
+      done
+    done
+  done
+}
+
+_launchctl_list_segments_and_sections() {
+  (( $+commands[fd] && $+commands[segment_dumper] )) || return 1
+
+  local -a path_dirs files
+  path_dirs=(${(s.:.)PATH})
+  files=("${(@f)$(command fd . --type x $path_dirs 2>/dev/null)}")
+  files=(${files:#})
+  (( $#files )) || return 1
+
+  command segment_dumper $files 2>/dev/null | sort -u
+}
+
+_launchctl_domain_ids() {
+  case $1 in
+    user|gui) _launchctl_list_uids ;;
+    login) _launchctl_list_asids ;;
+    pid) _launchctl_list_pids ;;
+  esac
+}
+
+_launchctl_service_targets() {
+  local domain_target=$1 state=$2 label
+  local -a labels
+
+  case $state in
+    started) labels=("${(@f)$(_launchctl_list_started)}") ;;
+    stopped) labels=("${(@f)$(_launchctl_list_stopped)}") ;;
+    *) labels=("${(@f)$(_launchctl_list_labels)}") ;;
+  esac
+
+  for label in ${labels:#}; do
+    print -r -- "$domain_target/$label"
+  done
+}
+
+_launchctl_targets() {
+  local mode=$1 state=${2:-all}
+  local cur=${words[CURRENT]} root domain_target id
+  local -a candidates roots
+
+  if [[ $cur != */* ]]; then
+    roots=(user login gui pid)
+    case $mode in
+      domain)
+        compadd system
+        ;;
+      service)
+        compadd -S / system
+        ;;
+      any)
+        compadd system
+        compadd -S / system
+        ;;
+    esac
+    compadd -S / -a roots
+    return
+  fi
+
+  root=${cur%%/*}
+  if [[ $cur == */*/* ]]; then
+    [[ $mode == domain ]] && return 1
+    domain_target=${cur%/*}
+    candidates=("${(@f)$(_launchctl_service_targets $domain_target $state)}")
+    candidates=(${candidates:#})
+    (( $#candidates )) && compadd -a candidates
+    return
+  fi
+
+  if [[ $root == system ]]; then
+    [[ $mode == domain ]] && return 1
+    candidates=("${(@f)$(_launchctl_service_targets system $state)}")
+    candidates=(${candidates:#})
+    (( $#candidates )) && compadd -a candidates
+    return
+  fi
+
+  candidates=("${(@f)$(_launchctl_domain_ids $root)}")
+  candidates=(${candidates:#})
+  local -a targets
+  for id in $candidates; do
+    targets+=("$root/$id")
+  done
+  (( $#targets )) || return 1
+
+  case $mode in
+    domain) compadd -a targets ;;
+    service) compadd -S / -a targets ;;
+    any)
+      compadd -a targets
+      compadd -S / -a targets
+      ;;
+  esac
+}
+
+_launchctl_flags() {
+  local -a candidates
+  local i
+  candidates=("$@")
+  for (( i = 3; i < CURRENT; i++ )); do
+    candidates=(${candidates:#${words[i]}})
+  done
+  (( $#candidates )) && compadd -a candidates
+}
+
+_launchctl_service_paths() {
+  local -a paths
+  paths=(~/Library/Launch*/*(N) /Library/Launch*/*(N))
+  (( $#paths )) && compadd -f -a paths
+  _files -g '*.plist'
+}
+
+_launchctl_nested_from() {
+  local start=$1 saved_current=$CURRENT ret
+  local -a saved_words
+  saved_words=("${words[@]}")
+
+  words=("${(@)saved_words[start,-1]}")
+  CURRENT=$(( saved_current - start + 1 ))
+  _normal
+  ret=$?
+  words=("${saved_words[@]}")
+  CURRENT=$saved_current
+  return ret
+}
+
+_launchctl_commands() {
+  local -a commands
+  commands=(
+    'asuser:execute a command as another user'
+    'attach:attach to a service'
+    'blame:print the reason a service is running'
+    'bootout:remove a service or domain'
+    'bootstrap:load a service or domain'
+    'bsexec:execute a command in a bootstrap context'
+    'config:configure launchd'
+    'debug:debug a service'
+    'disable:disable a service'
+    'enable:enable a service'
+    'error:describe an error code'
+    'examine:examine a process'
+    'getenv:print an environment variable'
+    'help:show help for a subcommand'
+    'hostinfo:print host information'
+    'kickstart:restart a service'
+    'kill:send a signal to a service'
+    'limit:print or set resource limits'
+    'list:list services'
+    'load:load a service definition'
+    'managername:print the manager name'
+    'managerpid:print the manager process ID'
+    'manageruid:print the manager user ID'
+    'plist:inspect a Mach-O segment and section'
+    'print:print a domain or service'
+    'print-cache:print the service cache'
+    'print-disabled:print disabled services in a domain'
+    'procinfo:print process information'
+    'reboot:reboot the system or a user session'
+    'remove:remove a service'
+    'resolveport:resolve a Mach port'
+    'setenv:set an environment variable'
+    'start:start a service'
+    'stop:stop a service'
+    'submit:submit a command as a service'
+    'unload:unload a service definition'
+    'unsetenv:unset an environment variable'
+    'variant:print the launchd variant'
+    'version:print the launchd version'
+    'bootshell:enter or continue the boot shell'
+    'print-token:print an XPC token'
+    'dump-xsc:dump an XPC service category'
+    'dumpjpcategory:dump a jetsam priority category'
+    'dumpstate:dump launchd state'
+  )
+  _describe -t launchctl-commands 'launchctl command' commands
+}
+
+_launchctl() {
+  local subcommand cur prev state
+  local -a submit_flags
+  local i
+
+  if (( CURRENT == 2 )); then
+    _launchctl_commands
+    return
+  fi
+
+  subcommand=$words[2]
+  cur=$words[CURRENT]
+  prev=$words[CURRENT-1]
+
+  case $subcommand in
+    asuser|bsexec)
+      if (( CURRENT == 3 )); then
+        if [[ $subcommand == asuser ]]; then
+          local -a uids
+          uids=("${(@f)$(_launchctl_list_uids)}")
+          uids=(${uids:#})
+          (( $#uids )) && compadd -a uids
+        else
+          local -a pids
+          pids=("${(@f)$(_launchctl_list_pids)}")
+          pids=(${pids:#})
+          (( $#pids )) && compadd -a pids
+        fi
+      else
+        _launchctl_nested_from 4
+      fi
+      ;;
+
+    attach)
+      if [[ $cur == -* ]]; then
+        _launchctl_flags -k -s -x
+      else
+        _launchctl_targets service started
+      fi
+      ;;
+
+    blame)
+      _launchctl_targets service started
+      ;;
+
+    bootout|bootstrap)
+      state=started
+      [[ $subcommand == bootstrap ]] && state=stopped
+      if (( CURRENT == 3 )); then
+        _launchctl_targets any $state
+      else
+        _launchctl_targets service $state
+        _launchctl_service_paths
+      fi
+      ;;
+
+    config)
+      case $CURRENT in
+        3) compadd system user ;;
+        4) compadd umask path ;;
+        *)
+          case $words[4] in
+            umask)
+              local -a umasks
+              umasks=("${(@f)$(_launchctl_list_umasks)}")
+              compadd -a umasks
+              ;;
+            path) _files ;;
+          esac
+          ;;
+      esac
+      ;;
+
+    debug)
+      for (( i = 3; i < CURRENT; i++ )); do
+        if [[ $words[i] == -- ]]; then
+          _launchctl_nested_from $(( i + 1 ))
+          return
+        fi
+      done
+
+      case $prev in
+        --program|--stdin|--stdout|--stderr)
+          _files
+          return
+          ;;
+        --environment)
+          local -a envvars
+          envvars=("${(@f)$(_launchctl_list_envvars)}")
+          envvars=(${envvars:#})
+          (( $#envvars )) && compadd -S = -a envvars
+          return
+          ;;
+      esac
+
+      if (( CURRENT == 3 )); then
+        _launchctl_targets service all
+      else
+        _launchctl_flags --program --guard-malloc --malloc-stack-logging \
+          --malloc-nano-allocator --start-suspended --debug-libraries \
+          --introspection-libraries --NSZombie --32 --stdin --stdout \
+          --stderr --environment --
+      fi
+      ;;
+
+    disable)
+      _launchctl_targets service started
+      ;;
+
+    enable)
+      _launchctl_targets service stopped
+      ;;
+
+    error)
+      if (( CURRENT == 3 )); then
+        compadd posix mach bootstrap
+      else
+        local -a codes
+        case $words[3] in
+          bootstrap) codes=({0..56} {1000..1003} {1100..1105} {1601..1607}) ;;
+          mach) codes=({1..56}) ;;
+          posix) codes=({0..164}) ;;
+        esac
+        (( $#codes )) && compadd -a codes
+      fi
+      ;;
+
+    examine)
+      compadd @PID
+      _launchctl_nested_from 3
+      ;;
+
+    getenv|unsetenv)
+      local -a envvars
+      envvars=("${(@f)$(_launchctl_list_envvars)}")
+      envvars=(${envvars:#})
+      (( $#envvars )) && compadd -a envvars
+      ;;
+
+    help)
+      _launchctl_commands
+      ;;
+
+    kickstart)
+      if [[ $cur == -* ]]; then
+        _launchctl_flags -k -p
+      else
+        _launchctl_targets service started
+      fi
+      ;;
+
+    kill)
+      if (( CURRENT == 3 )); then
+        local -a signal_names
+        signal_names=(${signals:#EXIT})
+        compadd -- {1..31} $signal_names
+      else
+        _launchctl_targets service stopped
+      fi
+      ;;
+
+    limit)
+      if (( CURRENT == 3 )); then
+        compadd cpu filesize data stack core rss memlock maxproc maxfiles
+      else
+        compadd unlimited
+      fi
+      ;;
+
+    list|remove|start|stop)
+      local -a labels
+      labels=("${(@f)$(_launchctl_list_labels)}")
+      labels=(${labels:#})
+      (( $#labels )) && compadd -a labels
+      ;;
+
+    load|unload)
+      case $prev in
+        -S)
+          compadd Aqua Background LoginWindow StandardIO System
+          return
+          ;;
+        -D)
+          compadd system local network user
+          return
+          ;;
+      esac
+      if [[ $cur == -* ]]; then
+        _launchctl_flags -w -F -S -D
+      else
+        _launchctl_service_paths
+      fi
+      ;;
+
+    plist)
+      if (( CURRENT == 3 )); then
+        local -a sections
+        sections=("${(@f)$(_launchctl_list_segments_and_sections)}")
+        sections=(${sections:#})
+        (( $#sections )) && compadd -a sections
+      else
+        _files
+      fi
+      ;;
+
+    print)
+      _launchctl_targets any all
+      ;;
+
+    print-disabled)
+      _launchctl_targets domain all
+      ;;
+
+    procinfo)
+      local -a pids
+      pids=("${(@f)$(_launchctl_list_pids)}")
+      pids=(${pids:#})
+      (( $#pids )) && compadd -a pids
+      ;;
+
+    reboot)
+      compadd -- system halt userspace logout apps -s
+      ;;
+
+    resolveport)
+      if (( CURRENT == 3 )); then
+        local -a pids
+        pids=("${(@f)$(_launchctl_list_pids)}")
+        pids=(${pids:#})
+        (( $#pids )) && compadd -a pids
+      fi
+      ;;
+
+    submit)
+      for (( i = 3; i < CURRENT; i++ )); do
+        if [[ $words[i] == -- ]]; then
+          _launchctl_nested_from $(( i + 1 ))
+          return
+        fi
+      done
+
+      case $prev in
+        -p|-o|-e)
+          _files
+          return
+          ;;
+        -l)
+          return
+          ;;
+      esac
+
+      submit_flags=(-l -p -o -e)
+      for (( i = 3; i < CURRENT; i++ )); do
+        if [[ $words[i] == -l ]]; then
+          submit_flags+=(--)
+          break
+        fi
+      done
+      _launchctl_flags $submit_flags
+      ;;
+
+    bootshell)
+      compadd continue
+      ;;
+
+    hostinfo|managername|managerpid|manageruid|print-cache|setenv|variant|version|print-token|dump-xsc|dumpjpcategory|dumpstate)
+      return 0
+      ;;
+  esac
+}
+
+_launchctl "$@"
