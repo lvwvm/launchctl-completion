@@ -1,0 +1,2 @@
+#!/bin/sh
+printf '%s\n' '_daemon 1' 'example 501'

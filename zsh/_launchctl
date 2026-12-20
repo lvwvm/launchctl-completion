@@ -1,34 +1,34 @@
 #compdef launchctl
 
-_launchctl_list_pids() {
+__launchctl_completions_list_pids() {
   command ps axo pid= 2>/dev/null | awk '{print $1}' | sort -n
 }
 
-_launchctl_list_uids() {
+__launchctl_completions_list_uids() {
   command dscl . -list /Users UniqueID 2>/dev/null | awk '{print $2}' | sort -n
 }
 
-_launchctl_list_asids() {
+__launchctl_completions_list_asids() {
   return 1
 }
 
-_launchctl_list_labels() {
+__launchctl_completions_list_labels() {
   command launchctl list 2>/dev/null | awk 'NR > 1 && $3 !~ /^0x[0-9a-fA-F]+\.(anonymous|mach_init)/ {print $3}'
 }
 
-_launchctl_list_started() {
+__launchctl_completions_list_started() {
   command launchctl list 2>/dev/null | awk 'NR > 1 && $1 != "-" && $3 !~ /^0x[0-9a-fA-F]+\.(anonymous|mach_init)/ {print $3}'
 }
 
-_launchctl_list_stopped() {
+__launchctl_completions_list_stopped() {
   command launchctl list 2>/dev/null | awk 'NR > 1 && $1 == "-" && $3 !~ /^0x[0-9a-fA-F]+\.(anonymous|mach_init)/ {print $3}'
 }
 
-_launchctl_list_envvars() {
+__launchctl_completions_list_envvars() {
   command printenv 2>/dev/null | cut -d= -f1 | sort -u
 }
 
-_launchctl_list_umasks() {
+__launchctl_completions_list_umasks() {
   local a b c
   for a in {0..7}; do
     for b in {0..7}; do
@@ -39,7 +39,7 @@ _launchctl_list_umasks() {
   done
 }
 
-_launchctl_list_segments_and_sections() {
+__launchctl_completions_list_segments_and_sections() {
   (( $+commands[fd] && $+commands[segment_dumper] )) || return 1
 
   local -a path_dirs files
@@ -51,22 +51,22 @@ _launchctl_list_segments_and_sections() {
   command segment_dumper $files 2>/dev/null | sort -u
 }
 
-_launchctl_domain_ids() {
+__launchctl_completions_domain_ids() {
   case $1 in
-    user|gui) _launchctl_list_uids ;;
-    login) _launchctl_list_asids ;;
-    pid) _launchctl_list_pids ;;
+    user|gui) __launchctl_completions_list_uids ;;
+    login) __launchctl_completions_list_asids ;;
+    pid) __launchctl_completions_list_pids ;;
   esac
 }
 
-_launchctl_service_targets() {
+__launchctl_completions_service_targets() {
   local domain_target=$1 state=$2 label
   local -a labels
 
   case $state in
-    started) labels=("${(@f)$(_launchctl_list_started)}") ;;
-    stopped) labels=("${(@f)$(_launchctl_list_stopped)}") ;;
-    *) labels=("${(@f)$(_launchctl_list_labels)}") ;;
+    started) labels=("${(@f)$(__launchctl_completions_list_started)}") ;;
+    stopped) labels=("${(@f)$(__launchctl_completions_list_stopped)}") ;;
+    *) labels=("${(@f)$(__launchctl_completions_list_labels)}") ;;
   esac
 
   for label in ${labels:#}; do
@@ -74,7 +74,7 @@ _launchctl_service_targets() {
   done
 }
 
-_launchctl_targets() {
+__launchctl_completions_targets() {
   local mode=$1 state=${2:-all}
   local cur=${words[CURRENT]} root domain_target id
   local -a candidates roots
@@ -101,7 +101,7 @@ _launchctl_targets() {
   if [[ $cur == */*/* ]]; then
     [[ $mode == domain ]] && return 1
     domain_target=${cur%/*}
-    candidates=("${(@f)$(_launchctl_service_targets $domain_target $state)}")
+    candidates=("${(@f)$(__launchctl_completions_service_targets $domain_target $state)}")
     candidates=(${candidates:#})
     (( $#candidates )) && compadd -a candidates
     return
@@ -109,13 +109,13 @@ _launchctl_targets() {
 
   if [[ $root == system ]]; then
     [[ $mode == domain ]] && return 1
-    candidates=("${(@f)$(_launchctl_service_targets system $state)}")
+    candidates=("${(@f)$(__launchctl_completions_service_targets system $state)}")
     candidates=(${candidates:#})
     (( $#candidates )) && compadd -a candidates
     return
   fi
 
-  candidates=("${(@f)$(_launchctl_domain_ids $root)}")
+  candidates=("${(@f)$(__launchctl_completions_domain_ids $root)}")
   candidates=(${candidates:#})
   local -a targets
   for id in $candidates; do
@@ -133,7 +133,7 @@ _launchctl_targets() {
   esac
 }
 
-_launchctl_flags() {
+__launchctl_completions_flags() {
   local -a candidates
   local i
   candidates=("$@")
@@ -143,14 +143,14 @@ _launchctl_flags() {
   (( $#candidates )) && compadd -a candidates
 }
 
-_launchctl_service_paths() {
+__launchctl_completions_service_paths() {
   local -a paths
   paths=(~/Library/Launch*/*(N) /Library/Launch*/*(N))
   (( $#paths )) && compadd -f -a paths
   _files -g '*.plist'
 }
 
-_launchctl_nested_from() {
+__launchctl_completions_nested_from() {
   local start=$1 saved_current=$CURRENT ret
   local -a saved_words
   saved_words=("${words[@]}")
@@ -164,7 +164,7 @@ _launchctl_nested_from() {
   return ret
 }
 
-_launchctl_commands() {
+__launchctl_completions_commands() {
   local -a commands
   commands=(
     'asuser:execute a command as another user'
@@ -221,7 +221,7 @@ _launchctl() {
   local i
 
   if (( CURRENT == 2 )); then
-    _launchctl_commands
+    __launchctl_completions_commands
     return
   fi
 
@@ -234,40 +234,40 @@ _launchctl() {
       if (( CURRENT == 3 )); then
         if [[ $subcommand == asuser ]]; then
           local -a uids
-          uids=("${(@f)$(_launchctl_list_uids)}")
+          uids=("${(@f)$(__launchctl_completions_list_uids)}")
           uids=(${uids:#})
           (( $#uids )) && compadd -a uids
         else
           local -a pids
-          pids=("${(@f)$(_launchctl_list_pids)}")
+          pids=("${(@f)$(__launchctl_completions_list_pids)}")
           pids=(${pids:#})
           (( $#pids )) && compadd -a pids
         fi
       else
-        _launchctl_nested_from 4
+        __launchctl_completions_nested_from 4
       fi
       ;;
 
     attach)
       if [[ $cur == -* ]]; then
-        _launchctl_flags -k -s -x
+        __launchctl_completions_flags -k -s -x
       else
-        _launchctl_targets service started
+        __launchctl_completions_targets service started
       fi
       ;;
 
     blame)
-      _launchctl_targets service started
+      __launchctl_completions_targets service started
       ;;
 
     bootout|bootstrap)
       state=started
       [[ $subcommand == bootstrap ]] && state=stopped
       if (( CURRENT == 3 )); then
-        _launchctl_targets any $state
+        __launchctl_completions_targets any $state
       else
-        _launchctl_targets service $state
-        _launchctl_service_paths
+        __launchctl_completions_targets service $state
+        __launchctl_completions_service_paths
       fi
       ;;
 
@@ -279,7 +279,7 @@ _launchctl() {
           case $words[4] in
             umask)
               local -a umasks
-              umasks=("${(@f)$(_launchctl_list_umasks)}")
+              umasks=("${(@f)$(__launchctl_completions_list_umasks)}")
               compadd -a umasks
               ;;
             path) _files ;;
@@ -291,7 +291,7 @@ _launchctl() {
     debug)
       for (( i = 3; i < CURRENT; i++ )); do
         if [[ $words[i] == -- ]]; then
-          _launchctl_nested_from $(( i + 1 ))
+          __launchctl_completions_nested_from $(( i + 1 ))
           return
         fi
       done
@@ -303,7 +303,7 @@ _launchctl() {
           ;;
         --environment)
           local -a envvars
-          envvars=("${(@f)$(_launchctl_list_envvars)}")
+          envvars=("${(@f)$(__launchctl_completions_list_envvars)}")
           envvars=(${envvars:#})
           (( $#envvars )) && compadd -S = -a envvars
           return
@@ -311,9 +311,9 @@ _launchctl() {
       esac
 
       if (( CURRENT == 3 )); then
-        _launchctl_targets service all
+        __launchctl_completions_targets service all
       else
-        _launchctl_flags --program --guard-malloc --malloc-stack-logging \
+        __launchctl_completions_flags --program --guard-malloc --malloc-stack-logging \
           --malloc-nano-allocator --start-suspended --debug-libraries \
           --introspection-libraries --NSZombie --32 --stdin --stdout \
           --stderr --environment --
@@ -321,11 +321,11 @@ _launchctl() {
       ;;
 
     disable)
-      _launchctl_targets service started
+      __launchctl_completions_targets service started
       ;;
 
     enable)
-      _launchctl_targets service stopped
+      __launchctl_completions_targets service stopped
       ;;
 
     error)
@@ -344,25 +344,25 @@ _launchctl() {
 
     examine)
       compadd @PID
-      _launchctl_nested_from 3
+      __launchctl_completions_nested_from 3
       ;;
 
     getenv|unsetenv)
       local -a envvars
-      envvars=("${(@f)$(_launchctl_list_envvars)}")
+      envvars=("${(@f)$(__launchctl_completions_list_envvars)}")
       envvars=(${envvars:#})
       (( $#envvars )) && compadd -a envvars
       ;;
 
     help)
-      _launchctl_commands
+      __launchctl_completions_commands
       ;;
 
     kickstart)
       if [[ $cur == -* ]]; then
-        _launchctl_flags -k -p
+        __launchctl_completions_flags -k -p
       else
-        _launchctl_targets service started
+        __launchctl_completions_targets service started
       fi
       ;;
 
@@ -372,7 +372,7 @@ _launchctl() {
         signal_names=(${signals:#EXIT})
         compadd -- {1..31} $signal_names
       else
-        _launchctl_targets service stopped
+        __launchctl_completions_targets service stopped
       fi
       ;;
 
@@ -386,7 +386,7 @@ _launchctl() {
 
     list|remove|start|stop)
       local -a labels
-      labels=("${(@f)$(_launchctl_list_labels)}")
+      labels=("${(@f)$(__launchctl_completions_list_labels)}")
       labels=(${labels:#})
       (( $#labels )) && compadd -a labels
       ;;
@@ -403,16 +403,16 @@ _launchctl() {
           ;;
       esac
       if [[ $cur == -* ]]; then
-        _launchctl_flags -w -F -S -D
+        __launchctl_completions_flags -w -F -S -D
       else
-        _launchctl_service_paths
+        __launchctl_completions_service_paths
       fi
       ;;
 
     plist)
       if (( CURRENT == 3 )); then
         local -a sections
-        sections=("${(@f)$(_launchctl_list_segments_and_sections)}")
+        sections=("${(@f)$(__launchctl_completions_list_segments_and_sections)}")
         sections=(${sections:#})
         (( $#sections )) && compadd -a sections
       else
@@ -421,16 +421,16 @@ _launchctl() {
       ;;
 
     print)
-      _launchctl_targets any all
+      __launchctl_completions_targets any all
       ;;
 
     print-disabled)
-      _launchctl_targets domain all
+      __launchctl_completions_targets domain all
       ;;
 
     procinfo)
       local -a pids
-      pids=("${(@f)$(_launchctl_list_pids)}")
+      pids=("${(@f)$(__launchctl_completions_list_pids)}")
       pids=(${pids:#})
       (( $#pids )) && compadd -a pids
       ;;
@@ -442,7 +442,7 @@ _launchctl() {
     resolveport)
       if (( CURRENT == 3 )); then
         local -a pids
-        pids=("${(@f)$(_launchctl_list_pids)}")
+        pids=("${(@f)$(__launchctl_completions_list_pids)}")
         pids=(${pids:#})
         (( $#pids )) && compadd -a pids
       fi
@@ -451,7 +451,7 @@ _launchctl() {
     submit)
       for (( i = 3; i < CURRENT; i++ )); do
         if [[ $words[i] == -- ]]; then
-          _launchctl_nested_from $(( i + 1 ))
+          __launchctl_completions_nested_from $(( i + 1 ))
           return
         fi
       done
@@ -473,7 +473,7 @@ _launchctl() {
           break
         fi
       done
-      _launchctl_flags $submit_flags
+      __launchctl_completions_flags $submit_flags
       ;;
 
     bootshell)

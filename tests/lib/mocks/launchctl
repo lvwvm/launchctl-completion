@@ -1,0 +1,2 @@
+#!/bin/sh
+printf '%b\n' 'PID\tSTATUS\tLABEL' '1\t0\tcom.example.running' '-\t0\tcom.example.stopped' '7\t0\t0x7f000001.anonymous.zsh'

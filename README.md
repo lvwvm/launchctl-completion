@@ -1,67 +1,111 @@
-# launchctl-completion
+# launchctl-completions
 
-Completion for macOS `launchctl`, with a native Zsh implementation that can be
-loaded as a [Sheldon](https://sheldon.cli.rs/) plugin. The original Bash
-completion remains in `launchctl-completion.sh`.
+Tab completion for macOS `launchctl` in Bash, Zsh, and Fish: subcommands,
+flags, domain targets (`system`, `gui/<uid>`, `user/<uid>`, `pid/<pid>`),
+service targets (`gui/501/com.example.agent`), labels, plist paths, and
+nested commands (`asuser`, `bsexec`, `submit --`, `debug --`).
 
-## Zsh with Sheldon
+## Install
 
-Add the following to Sheldon's `plugins.toml`:
+One plugin serves every shell. The GitHub repository is
+`lvwvm/launchctl-completion`.
+
+### Zsh
+
+Sheldon (`plugins.toml`):
 
 ```toml
-[plugins.launchctl-completion]
+[plugins.launchctl-completions]
 github = "lvwvm/launchctl-completion"
-use = ["launchctl-completion.plugin.zsh"]
 ```
 
-The explicit `use` entry selects the Zsh entry point rather than the Bash
-script. The equivalent command is:
-
-```sh
-sheldon add launchctl-completion \
-  --github lvwvm/launchctl-completion \
-  --use 'launchctl-completion.plugin.zsh'
-```
-
-Initialize Zsh's completion system and load Sheldon from `.zshrc`:
+zinit:
 
 ```zsh
-autoload -Uz compinit
-compinit
-eval "$(sheldon source)"
+zinit light lvwvm/launchctl-completion
 ```
 
-If `compinit` is already initialized elsewhere, keep that setup and load
-Sheldon as usual. The plugin also supports being sourced before `compinit`; it
-adds `_launchctl` to `fpath` so the later initialization can register it. The
-plugin does not run `compinit` itself.
+antidote (`.zsh_plugins.txt`):
+
+```text
+lvwvm/launchctl-completion
+```
+
+Oh My Zsh: clone into `$ZSH_CUSTOM/plugins/launchctl-completions`, then add
+`launchctl-completions` to `plugins=(...)`.
+
+Manual: `source /path/to/launchctl-completions.sh` from `.zshrc`.
+
+The plugin adds `zsh/` to `fpath` and registers `_launchctl`. It works whether
+it is loaded before or after `compinit`, and never runs `compinit` itself.
+
+### Bash
+
+Requires Bash 4.3 or newer, for example Homebrew's `bash`. Add to `.bashrc`:
+
+```bash
+source /path/to/launchctl-completions.sh
+```
+
+If [bash-completion](https://github.com/scop/bash-completion) v2 is loaded
+first, the completion is registered lazily and the engine is read on the first
+`launchctl <Tab>`. Without it, the engine is sourced immediately.
+
+The stock macOS `/bin/bash` (3.2) is too old. The plugin prints one warning on
+stderr, registers nothing, and leaves the shell otherwise untouched.
+
+### Fish
+
+Fisher:
+
+```fish
+fisher install lvwvm/launchctl-completion
+```
+
+Manual: `source /path/to/launchctl-completions.fish` from `config.fish`.
+
+Fish ships its own `launchctl` completion, which completes subcommand names
+only. This one takes precedence in both install methods.
 
 ## Requirements
 
-- macOS `launchctl` for live service, domain, and label discovery.
-- Zsh with the standard `compsys` completion system.
-- Sheldon for the plugin-manager installation above.
-- Optional: `fd` and `segment_dumper` for `launchctl plist` segment/section
-  candidates. Other completion features do not require these tools.
+- macOS `launchctl`, `dscl`, and `ps` for live label, uid, and pid discovery.
+  When one of them is missing, the matching candidates are left out; loading
+  never fails.
+- Optional: `fd` and `segment_dumper` for `launchctl plist` segment and section
+  candidates.
 
-The completion uses `dscl`, `ps`, and the launch daemon's own `launchctl list`
-output when those commands are available. Missing runtime commands simply
-produce no dynamic candidates; they do not prevent the plugin from loading.
+## Migrating from `launchctl-completion`
 
-## Bash
+The old entry points `launchctl-completion.plugin.zsh` and
+`launchctl-completion.sh` still work. They now load the new entry points
+silently, and **will be removed in the next release**. Update your
+configuration:
 
-The existing Bash implementation is unchanged. Source
-`launchctl-completion.sh` from a Bash setup that provides the `complete`
-builtin. Sheldon's Zsh configuration above does not source this file.
+| Before | After |
+|---|---|
+| Sheldon `use = ["launchctl-completion.plugin.zsh"]` | drop the `use` line; name the plugin `launchctl-completions` |
+| `source launchctl-completion.sh` | `source launchctl-completions.sh` |
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `launchctl-completions.sh` | Universal Bash/Zsh entry; detects the shell |
+| `launchctl-completions.plugin.zsh` | Zsh entry (plugin managers match it by name) |
+| `launchctl-completions.plugin.bash` | Bash entry: version check, lazy loading |
+| `launchctl-completions.fish` | Fish entry for manual `source` |
+| `zsh/_launchctl` | Zsh completion engine |
+| `bash/launchctl` | Bash completion engine |
+| `completions/launchctl.fish` | Fish completion engine (installed by Fisher) |
 
 ## Tests
 
-Run the native completion tests with stock Zsh:
-
 ```sh
-zsh tests/test-completion.zsh
+sh tests/run.sh
 ```
 
-The tests use mocked runtime commands for dynamic candidates and include an
-interactive Zsh completion smoke test. A final check against real `launchctl`
-output should be performed on macOS.
+This runs the Zsh, Bash, and Fish suites against mocked `launchctl`, `dscl`,
+`ps`, and `printenv` (`tests/lib/mocks/`). It also runs an entry-point matrix
+under Zsh, Bash 4.3+, `/bin/bash` 3.2, dash, and Fish. The Bash suite needs a
+Bash ≥ 4.3; set `BASH5=/path/to/bash` if it is not found automatically.
