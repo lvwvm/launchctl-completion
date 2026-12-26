@@ -1,0 +1,2 @@
+#!/bin/sh
+printf '%s\n' 'HOME=/Users/example' 'LAUNCHCTL_TEST=1' 'PATH=/usr/bin'

@@ -1,6 +1,8 @@
 #!/usr/bin/env zsh
 
 root=${0:A:h:h}
+mocks=$root/tests/lib/mocks
+plugin=$root/launchctl-completions.plugin.zsh
 tmp_dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp_dir"' EXIT
 failures=0
@@ -90,17 +92,17 @@ _normal() {
 check_plugin_loading() {
   local result
   result=$(zsh -f -c 'source "$1"; autoload -Uz compinit; compinit -u -d "$2"; print -r -- "${_comps[launchctl]-missing}"' _ \
-    "$root/launchctl-completion.plugin.zsh" "$tmp_dir/before.zcompdump")
+    "$plugin" "$tmp_dir/before.zcompdump")
   assert_equal _launchctl "$result" 'plugin loads before compinit'
 
   result=$(zsh -f -c 'autoload -Uz compinit; compinit -u -d "$2"; source "$1"; print -r -- "${_comps[launchctl]-missing}"' _ \
-    "$root/launchctl-completion.plugin.zsh" "$tmp_dir/after.zcompdump")
+    "$plugin" "$tmp_dir/after.zcompdump")
   assert_equal _launchctl "$result" 'plugin loads after compinit'
 
   autoload -Uz compinit
   compinit -u -d "$tmp_dir/current.zcompdump"
-  source "$root/launchctl-completion.plugin.zsh" >"$tmp_dir/source.log" 2>&1
-  source "$root/launchctl-completion.plugin.zsh" >>"$tmp_dir/source.log" 2>&1
+  source "$plugin" >"$tmp_dir/source.log" 2>&1
+  source "$plugin" >>"$tmp_dir/source.log" 2>&1
   if [[ -s $tmp_dir/source.log ]]; then
     fail "plugin produced output or errors: $(<"$tmp_dir/source.log")"
   fi
@@ -108,7 +110,7 @@ check_plugin_loading() {
   local dir
   local count=0
   for dir in "${fpath[@]}"; do
-    [[ $dir == $root ]] && (( count++ ))
+    [[ $dir == $root/zsh ]] && (( count++ ))
   done
   assert_equal 1 "$count" 'repeated sourcing does not duplicate fpath entries'
   assert_equal _launchctl "${_comps[launchctl]-missing}" 'plugin registers launchctl'
@@ -116,7 +118,7 @@ check_plugin_loading() {
 
 check_subcommands() {
   local command_list
-  command_list=$(command sed -n 's/.*local subcommands=(\(.*\)).*/\1/p' "$root/launchctl-completion.sh")
+  command_list=$(command sed -n 's/.*local subcommands=(\(.*\)).*/\1/p' "$root/bash/launchctl")
   local -a expected actual
   expected=(${=command_list})
   words=(launchctl '')
@@ -128,25 +130,8 @@ check_subcommands() {
 }
 
 check_mocked_executables() {
-  mkdir -p "$tmp_dir/bin"
-  cat >"$tmp_dir/bin/launchctl" <<'EOF'
-#!/bin/sh
-printf '%b\n' 'PID\tSTATUS\tLABEL'
-printf '%b\n' '1\t0\tcom.example.running'
-printf '%b\n' '-\t0\tcom.example.stopped'
-EOF
-  cat >"$tmp_dir/bin/dscl" <<'EOF'
-#!/bin/sh
-printf '%s\n' '_daemon 1' 'example 501'
-EOF
-  cat >"$tmp_dir/bin/ps" <<'EOF'
-#!/bin/sh
-printf '%s\n' '  1' ' 42'
-EOF
-  chmod +x "$tmp_dir/bin/launchctl" "$tmp_dir/bin/dscl" "$tmp_dir/bin/ps"
-
   local saved_path=$PATH
-  PATH="$tmp_dir/bin:$PATH"
+  PATH="$mocks:$PATH"
 
   words=(launchctl list '')
   CURRENT=3
@@ -178,11 +163,11 @@ EOF
 }
 
 check_targets() {
-  _launchctl_list_uids() { print -l 501 502 }
-  _launchctl_list_pids() { print -l 7 42 }
-  _launchctl_list_labels() { print -l com.example.running com.example.stopped }
-  _launchctl_list_started() { print -l com.example.running }
-  _launchctl_list_stopped() { print -l com.example.stopped }
+  __launchctl_completions_list_uids() { print -l 501 502 }
+  __launchctl_completions_list_pids() { print -l 7 42 }
+  __launchctl_completions_list_labels() { print -l com.example.running com.example.stopped }
+  __launchctl_completions_list_started() { print -l com.example.running }
+  __launchctl_completions_list_stopped() { print -l com.example.stopped }
 
   words=(launchctl print-disabled '')
   CURRENT=3
@@ -262,7 +247,7 @@ check_command_contexts() {
   assert_candidate 0
   assert_candidate 164
 
-  _launchctl_list_labels() { return 1 }
+  __launchctl_completions_list_labels() { return 1 }
   words=(launchctl list '')
   CURRENT=3
   captured=()
@@ -280,21 +265,32 @@ check_interactive_completion() {
     fail 'could not start interactive Zsh'
     return
   }
-  sleep 0.2
-  zpty -w launchctl-completion-test "PROMPT='P> '; autoload -Uz compinit; compinit -u -d $tmp_dir/interactive.zcompdump; source $root/launchctl-completion.plugin.zsh"
-  sleep 0.2
+  zpty -w launchctl-completion-test "PROMPT='P> '; autoload -Uz compinit; compinit -u -d $tmp_dir/interactive.zcompdump; source $plugin; print READ''Y"
+  zpty_wait '*READY*' || fail 'interactive Zsh did not load the plugin'
   zpty -w -n launchctl-completion-test $'launchctl \t'
-  sleep 0.5
-
-  local output= chunk
-  while zpty -r -t launchctl-completion-test chunk 2>/dev/null; do
-    output+=$chunk
-  done
+  zpty_wait '*READY*asuser*' && zpty_wait '*READY*dumpstate*'
   zpty -d launchctl-completion-test 2>/dev/null
 
-  if [[ $output != *asuser* || $output != *dumpstate* ]]; then
+  if [[ $zpty_output != *READY*asuser* || $zpty_output != *READY*dumpstate* ]]; then
     fail 'interactive Tab completion did not list native subcommands'
   fi
+}
+
+# Poll the pty until its accumulated output matches $1 or 10 seconds pass.
+# `zpty -r -t` fails whenever no byte is ready yet, so a single drain loop
+# stops before the child has written anything.
+typeset -g zpty_output=
+zpty_wait() {
+  local pattern=$1 chunk deadline=$(( SECONDS + 10 ))
+  while (( SECONDS < deadline )); do
+    [[ $zpty_output == ${~pattern} ]] && return 0
+    if zpty -r -t launchctl-completion-test chunk 2>/dev/null; then
+      zpty_output+=$chunk
+    else
+      sleep 0.1
+    fi
+  done
+  [[ $zpty_output == ${~pattern} ]]
 }
 
 check_plugin_loading
